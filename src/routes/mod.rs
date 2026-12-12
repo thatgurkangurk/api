@@ -1,5 +1,6 @@
 mod health;
 mod medal;
+mod thumbnail;
 
 use crate::{
     error::{AppError, Result},
@@ -63,6 +64,7 @@ pub fn router(state: AppState) -> Router {
         .route("/", get(hello_world))
         .route("/health", get(health::health))
         .nest("/api/medal", medal::router())
+        .nest("/api/thumbnail", thumbnail::router())
         .layer(trace)
         .layer(middleware::from_fn(attach_request_id))
         .layer(cors)
