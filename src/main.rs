@@ -1,8 +1,12 @@
 mod error;
+mod features;
 mod routes;
+mod state;
 
 use error::{Context, Result};
-use std::{env, net::SocketAddr};
+use reqwest::Client;
+use state::AppState;
+use std::{env, net::SocketAddr, time::Duration};
 use tokio::{net::TcpListener, signal};
 use tracing::{error, info};
 use tracing_subscriber::EnvFilter;
@@ -17,7 +21,12 @@ async fn main() -> Result<()> {
         .init();
 
     let addr = listen_addr().wrap_err("failed to resolve listen address")?;
-    let app = routes::router();
+    let http = Client::builder()
+        .timeout(Duration::from_secs(30))
+        .build()
+        .wrap_err("failed to build HTTP client")?;
+
+    let app = routes::router(AppState { http });
 
     let listener = TcpListener::bind(addr)
         .await
@@ -25,10 +34,13 @@ async fn main() -> Result<()> {
 
     info!(%addr, "listening");
 
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
-        .await
-        .wrap_err("HTTP server encountered a fatal error")?;
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await
+    .wrap_err("HTTP server encountered a fatal error")?;
 
     Ok(())
 }

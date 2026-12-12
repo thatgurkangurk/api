@@ -1,6 +1,10 @@
 mod health;
+mod medal;
 
-use crate::error::{AppError, Result};
+use crate::{
+    error::{AppError, Result},
+    state::AppState,
+};
 use axum::{
     Json, Router,
     extract::Request,
@@ -17,6 +21,9 @@ use tower_http::{
 use ulid::Ulid;
 
 const X_REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
+const X_RATELIMIT_LIMIT: HeaderName = HeaderName::from_static("x-ratelimit-limit");
+const X_RATELIMIT_REMAINING: HeaderName = HeaderName::from_static("x-ratelimit-remaining");
+const RETRY_AFTER: HeaderName = HeaderName::from_static("retry-after");
 
 #[derive(Clone, Debug)]
 struct RequestId(String);
@@ -26,12 +33,17 @@ pub struct HelloResponse {
     pub message: &'static str,
 }
 
-pub fn router() -> Router {
+pub fn router(state: AppState) -> Router {
     let cors = CorsLayer::new()
         .allow_origin(Any)
         .allow_methods(Any)
         .allow_headers(AllowHeaders::mirror_request())
-        .expose_headers([X_REQUEST_ID]);
+        .expose_headers([
+            X_REQUEST_ID,
+            X_RATELIMIT_LIMIT,
+            X_RATELIMIT_REMAINING,
+            RETRY_AFTER,
+        ]);
 
     let trace = TraceLayer::new_for_http().make_span_with(|req: &Request| {
         let req_id = req
@@ -51,9 +63,11 @@ pub fn router() -> Router {
     Router::new()
         .route("/", get(hello_world))
         .route("/health", get(health::health))
+        .nest("/api/medal", medal::router())
         .layer(trace)
         .layer(middleware::from_fn(attach_request_id))
         .layer(cors)
+        .with_state(state)
 }
 
 async fn attach_request_id(mut req: Request, next: Next) -> Response {
