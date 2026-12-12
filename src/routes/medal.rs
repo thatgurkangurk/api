@@ -23,6 +23,7 @@ pub struct ClipQuery {
 }
 
 pub fn router() -> Router<AppState> {
+    #[allow(clippy::expect_used)]
     let clip_rate_limit = Arc::new(
         GovernorConfigBuilder::default()
             .per_second(5)

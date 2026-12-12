@@ -49,8 +49,7 @@ pub fn router(state: AppState) -> Router {
         let req_id = req
             .extensions()
             .get::<RequestId>()
-            .map(|id| id.0.as_str())
-            .unwrap_or("unknown");
+            .map_or("unknown", |id| id.0.as_str());
 
         tracing::info_span!(
             "http_request",

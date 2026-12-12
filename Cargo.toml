@@ -16,3 +16,36 @@ tower-http = { version = "0.7", default-features = false, features = ["cors", "t
 ulid = "3"
 reqwest = { version = "0.13.5", features = ["json", "rustls", "stream"] }
 tower_governor = { version = "0.8.0", features = ["axum"], default-features = false }
+
+[profile.dev]
+opt-level = 0
+debug = 1
+incremental = true
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# --- Global Lint Rules ---
+[lints.rust]
+unsafe_code = "warn"
+
+[lints.clippy]
+# Set broad groups to a lower priority (-1) so exceptions can override them
+pedantic = { level = "warn", priority = -1 }
+nursery = { level = "warn", priority = -1 }
+
+# Catch common panic-inducing methods
+unwrap_used = "warn"
+expect_used = "warn"
+todo = "warn"
+unimplemented = "warn"
+
+# --- Lint Exceptions ---
+# (These implicit priority 0 lints will now successfully override the -1 groups above)
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
