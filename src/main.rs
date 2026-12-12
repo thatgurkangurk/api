@@ -1,36 +1,52 @@
-use axum::{Router, routing::get};
+mod error;
+mod routes;
+
+use error::{Context, Result};
 use std::{env, net::SocketAddr};
 use tokio::{net::TcpListener, signal};
+use tracing::{error, info};
+use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let port: u16 = match env::var("PORT") {
-        Ok(val) => val.parse()?,
-        Err(env::VarError::NotPresent) => 3000,
-        Err(e) => return Err(e.into()),
-    };
+async fn main() -> Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info,api=debug")),
+        )
+        .without_time()
+        .init();
 
-    let addr = SocketAddr::from(([0, 0, 0, 0], port));
-    let app = Router::new().route("/", get(hello_world));
+    let addr = listen_addr().wrap_err("failed to resolve listen address")?;
+    let app = routes::router();
 
-    let listener = TcpListener::bind(addr).await?;
-    println!("Listening on http://{addr}");
+    let listener = TcpListener::bind(addr)
+        .await
+        .wrap_err_with(|| format!("failed to bind TCP listener on {addr}"))?;
+
+    info!(%addr, "listening");
 
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
-        .await?;
+        .await
+        .wrap_err("HTTP server encountered a fatal error")?;
 
     Ok(())
 }
 
-async fn hello_world() -> &'static str {
-    "Hello, World!"
+fn listen_addr() -> Result<SocketAddr> {
+    let port: u16 = match env::var("PORT") {
+        Ok(val) => val.parse().wrap_err("PORT must be a valid u16")?,
+        Err(env::VarError::NotPresent) => 3000,
+        Err(err) => return Err(err).wrap_err("failed to read PORT environment variable"),
+    };
+
+    Ok(SocketAddr::from(([0, 0, 0, 0], port)))
 }
 
 async fn shutdown_signal() {
     let ctrl_c = async {
         if let Err(err) = signal::ctrl_c().await {
-            eprintln!("failed to listen for Ctrl+C: {err}");
+            error!(%err, "failed to listen for Ctrl+C");
         }
     };
 
@@ -41,7 +57,7 @@ async fn shutdown_signal() {
                 sig.recv().await;
             }
             Err(err) => {
-                eprintln!("failed to listen for SIGTERM: {err}");
+                error!(%err, "failed to listen for SIGTERM");
                 std::future::pending::<()>().await;
             }
         }
@@ -55,5 +71,5 @@ async fn shutdown_signal() {
         _ = terminate => {},
     }
 
-    println!("Shutdown signal received, draining in-flight requests...");
+    info!("shutdown signal received, draining in-flight requests");
 }
