@@ -22,6 +22,7 @@ subtle = "2.6.1"
 utoipa = { version = "6", features = ["axum_extras"] }
 utoipa-axum = "0.3"
 utoipa-scalar = { version = "0.4", features = ["axum"] }
+dotenvy = "0.15"
 
 [profile.dev]
 opt-level = 0

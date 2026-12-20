@@ -1,19 +1,16 @@
 use crate::{
     error::{AppError, ErrorBody, Result},
-    features::thumbnail::{ffmpeg, image_processing},
+    middleware::auth_middleware,
     state::AppState,
 };
 use axum::{
-    extract::{Query, Request},
-    http::{HeaderMap, StatusCode, header},
-    middleware::{self, Next},
-    response::{IntoResponse, Response},
+    extract::Query,
+    http::{StatusCode, header},
+    middleware::{self},
+    response::IntoResponse,
 };
-use bytes::Bytes;
-use eyre::Result as EyreResult;
 use serde::Deserialize;
-use std::{env, sync::Arc};
-use subtle::ConstantTimeEq;
+use std::sync::Arc;
 use tower_governor::{
     GovernorLayer, governor::GovernorConfigBuilder, key_extractor::SmartIpKeyExtractor,
 };
@@ -44,50 +41,11 @@ pub fn openapi_router() -> OpenApiRouter<AppState> {
         .route_layer(GovernorLayer::new(thumbnail_rate_limit))
 }
 
-fn constant_time_eq(a: &str, b: &str) -> bool {
-    let a_bytes = a.as_bytes();
-    let b_bytes = b.as_bytes();
-    a_bytes.len() == b_bytes.len() && bool::from(a_bytes.ct_eq(b_bytes))
-}
-
-async fn auth_middleware(
-    headers: HeaderMap,
-    req: Request,
-    next: Next,
-) -> Result<Response, StatusCode> {
-    if let Ok(expected_token) = env::var("TOKEN") {
-        if expected_token.is_empty() {
-            return Err(StatusCode::UNAUTHORIZED);
-        }
-
-        let auth_header = headers
-            .get(header::AUTHORIZATION)
-            .and_then(|h| h.to_str().ok());
-
-        let token = auth_header
-            .and_then(|auth| auth.strip_prefix("Bearer "))
-            .map(str::trim)
-            .ok_or(StatusCode::UNAUTHORIZED)?;
-
-        if !constant_time_eq(token, &expected_token) {
-            return Err(StatusCode::UNAUTHORIZED);
-        }
-    }
-
-    Ok(next.run(req).await)
-}
-
-pub async fn generate_thumbnail(video_url: &str) -> EyreResult<Bytes> {
-    let raw_frame_bytes = ffmpeg::extract_frame(video_url).await?;
-    let compressed_webp =
-        image_processing::compress_image(&raw_frame_bytes, 320, image::ImageFormat::WebP)?;
-    Ok(Bytes::from(compressed_webp))
-}
-
 #[utoipa::path(
     get,
     path = "/",
     tag = "thumbnail",
+    security(("api_key" = [])),
     params(ThumbnailQuery),
     responses(
         (status = 200, description = "compressed webp thumbnail", content_type = "image/webp", body = Vec<u8>),
@@ -107,7 +65,7 @@ pub async fn get_thumbnail_handler(
         ));
     }
 
-    let thumbnail_bytes = generate_thumbnail(video_url)
+    let thumbnail_bytes = crate::features::thumbnail::generate_thumbnail(video_url)
         .await
         .map_err(AppError::Internal)?;
 

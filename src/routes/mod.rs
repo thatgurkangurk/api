@@ -20,7 +20,10 @@ use tower_http::{
     trace::TraceLayer,
 };
 use ulid::Ulid;
-use utoipa::{OpenApi, ToSchema};
+use utoipa::{
+    Modify, OpenApi, ToSchema,
+    openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme},
+};
 use utoipa_axum::{router::OpenApiRouter, routes};
 use utoipa_scalar::{Scalar, Servable};
 
@@ -37,9 +40,27 @@ pub struct HelloResponse {
     pub message: &'static str,
 }
 
+struct BearerAddon;
+
+impl Modify for BearerAddon {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        let components = openapi.components.get_or_insert_with(Default::default);
+        components.add_security_scheme(
+            "bearer_auth",
+            SecurityScheme::Http(
+                HttpBuilder::new()
+                    .scheme(HttpAuthScheme::Bearer)
+                    .bearer_format("JWT")
+                    .build(),
+            ),
+        );
+    }
+}
+
 #[derive(OpenApi)]
 #[openapi(
     info(title = "api.gurkz.me"),
+    modifiers(&BearerAddon),
     tags(
         (name = "health", description = "health check endpoints"),
         (name = "medal", description = "medal endpoints"),
