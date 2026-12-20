@@ -20,6 +20,9 @@ use tower_http::{
     trace::TraceLayer,
 };
 use ulid::Ulid;
+use utoipa::{OpenApi, ToSchema};
+use utoipa_axum::{router::OpenApiRouter, routes};
+use utoipa_scalar::{Scalar, Servable};
 
 const X_REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
 const X_RATELIMIT_LIMIT: HeaderName = HeaderName::from_static("x-ratelimit-limit");
@@ -29,10 +32,21 @@ const RETRY_AFTER: HeaderName = HeaderName::from_static("retry-after");
 #[derive(Clone, Debug)]
 struct RequestId(String);
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ToSchema)]
 pub struct HelloResponse {
     pub message: &'static str,
 }
+
+#[derive(OpenApi)]
+#[openapi(
+    info(title = "api.gurkz.me"),
+    tags(
+        (name = "health", description = "health check endpoints"),
+        (name = "medal", description = "medal endpoints"),
+        (name = "thumbnail", description = "thumbnail endpoints"),
+    )
+)]
+struct ApiDoc;
 
 pub fn router(state: AppState) -> Router {
     let cors = CorsLayer::new()
@@ -60,15 +74,26 @@ pub fn router(state: AppState) -> Router {
         )
     });
 
-    Router::new()
-        .route("/", get(hello_world))
-        .route("/health", get(health::health))
-        .nest("/api/medal", medal::router())
-        .nest("/api/thumbnail", thumbnail::router())
+    let (router, api) = OpenApiRouter::with_openapi(ApiDoc::openapi())
+        .routes(routes!(hello_world))
+        .routes(routes!(health::health))
+        .nest("/api/medal", medal::openapi_router())
+        .nest("/api/thumbnail", thumbnail::openapi_router())
+        .with_state(state)
+        .split_for_parts();
+
+    router
+        .route(
+            "/scalar/openapi.json",
+            get({
+                let api = api.clone();
+                move || async move { Json(api) }
+            }),
+        )
+        .merge(Scalar::with_url("/scalar", api))
         .layer(trace)
         .layer(middleware::from_fn(attach_request_id))
         .layer(cors)
-        .with_state(state)
 }
 
 async fn attach_request_id(mut req: Request, next: Next) -> Response {
@@ -82,6 +107,14 @@ async fn attach_request_id(mut req: Request, next: Next) -> Response {
     res
 }
 
+#[utoipa::path(
+    get,
+    path = "/",
+    responses(
+        (status = 200, body = HelloResponse),
+        (status = 500, description = "internal server error")
+    )
+)]
 async fn hello_world() -> Result<Json<HelloResponse>, AppError> {
     Ok(Json(HelloResponse {
         message: "Hello, World!",

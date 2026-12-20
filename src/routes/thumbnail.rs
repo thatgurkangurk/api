@@ -1,15 +1,13 @@
 use crate::{
-    error::{AppError, Result},
+    error::{AppError, ErrorBody, Result},
     features::thumbnail::{ffmpeg, image_processing},
     state::AppState,
 };
 use axum::{
-    Router,
     extract::{Query, Request},
     http::{HeaderMap, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::get,
 };
 use bytes::Bytes;
 use eyre::Result as EyreResult;
@@ -19,14 +17,16 @@ use subtle::ConstantTimeEq;
 use tower_governor::{
     GovernorLayer, governor::GovernorConfigBuilder, key_extractor::SmartIpKeyExtractor,
 };
+use utoipa::IntoParams;
+use utoipa_axum::{router::OpenApiRouter, routes};
 
-#[derive(Deserialize)]
+#[derive(Deserialize, IntoParams)]
 #[serde(rename_all = "camelCase")]
 pub struct ThumbnailQuery {
     pub video_url: String,
 }
 
-pub fn router() -> Router<AppState> {
+pub fn openapi_router() -> OpenApiRouter<AppState> {
     #[allow(clippy::expect_used)]
     let thumbnail_rate_limit = Arc::new(
         GovernorConfigBuilder::default()
@@ -38,12 +38,10 @@ pub fn router() -> Router<AppState> {
             .expect("valid thumbnail rate limit configuration"),
     );
 
-    Router::new().route(
-        "/",
-        get(get_thumbnail_handler)
-            .route_layer(middleware::from_fn(auth_middleware))
-            .route_layer(GovernorLayer::new(thumbnail_rate_limit)),
-    )
+    OpenApiRouter::new()
+        .routes(routes!(get_thumbnail_handler))
+        .route_layer(middleware::from_fn(auth_middleware))
+        .route_layer(GovernorLayer::new(thumbnail_rate_limit))
 }
 
 fn constant_time_eq(a: &str, b: &str) -> bool {
@@ -86,6 +84,19 @@ pub async fn generate_thumbnail(video_url: &str) -> EyreResult<Bytes> {
     Ok(Bytes::from(compressed_webp))
 }
 
+#[utoipa::path(
+    get,
+    path = "/",
+    tag = "thumbnail",
+    params(ThumbnailQuery),
+    responses(
+        (status = 200, description = "compressed webp thumbnail", content_type = "image/webp", body = Vec<u8>),
+        (status = 400, description = "missing or invalid videoUrl", body = ErrorBody),
+        (status = 401, description = "unauthorized"),
+        (status = 429, description = "rate limit exceeded"),
+        (status = 500, description = "internal server error", body = ErrorBody),
+    )
+)]
 pub async fn get_thumbnail_handler(
     Query(query): Query<ThumbnailQuery>,
 ) -> Result<impl IntoResponse, AppError> {

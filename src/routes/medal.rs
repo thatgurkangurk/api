@@ -1,28 +1,28 @@
 use crate::{
-    error::{AppError, Result},
+    error::{AppError, ErrorBody, Result},
     features::medal::{self, MedalError},
     state::AppState,
 };
 use axum::{
-    Router,
     body::Body,
     extract::{Query, State},
     http::{HeaderValue, StatusCode, header},
     response::Response,
-    routing::get,
 };
 use serde::Deserialize;
 use std::{env, sync::Arc};
 use tower_governor::{
     GovernorLayer, governor::GovernorConfigBuilder, key_extractor::SmartIpKeyExtractor,
 };
+use utoipa::IntoParams;
+use utoipa_axum::{router::OpenApiRouter, routes};
 
-#[derive(Deserialize)]
+#[derive(Deserialize, IntoParams)]
 pub struct ClipQuery {
     pub url: String,
 }
 
-pub fn router() -> Router<AppState> {
+pub fn openapi_router() -> OpenApiRouter<AppState> {
     #[allow(clippy::expect_used)]
     let clip_rate_limit = Arc::new(
         GovernorConfigBuilder::default()
@@ -34,12 +34,23 @@ pub fn router() -> Router<AppState> {
             .expect("valid clip rate limit configuration"),
     );
 
-    Router::new().route(
-        "/clip",
-        get(clip_download).route_layer(GovernorLayer::new(clip_rate_limit)),
-    )
+    OpenApiRouter::new()
+        .routes(routes!(clip_download))
+        .route_layer(GovernorLayer::new(clip_rate_limit))
 }
 
+#[utoipa::path(
+    get,
+    path = "/clip",
+    tag = "medal",
+    params(ClipQuery),
+    responses(
+        (status = 200, description = "clip video stream", content_type = "video/mp4", body = Vec<u8>),
+        (status = 400, description = "invalid or missing clip url", body = ErrorBody),
+        (status = 429, description = "rate limit exceeded"),
+        (status = 500, description = "internal server error", body = ErrorBody),
+    )
+)]
 async fn clip_download(
     State(state): State<AppState>,
     Query(query): Query<ClipQuery>,

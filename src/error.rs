@@ -6,13 +6,14 @@ use axum::{
 use eyre::Report;
 use serde::Serialize;
 use thiserror::Error;
+use utoipa::ToSchema;
 
 #[allow(unused_imports)]
 pub use eyre::{Context, eyre};
 
 pub type Result<T, E = Report> = std::result::Result<T, E>;
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ToSchema)]
 pub struct ErrorBody {
     pub error: String,
     pub code: u16,
