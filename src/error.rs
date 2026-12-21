@@ -3,13 +3,12 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use eyre::Report;
 use serde::Serialize;
 use thiserror::Error;
 use utoipa::ToSchema;
 
 #[allow(unused_imports)]
-pub use eyre::{Context, eyre};
+pub use eyre::{Context, Report, eyre};
 
 pub type Result<T, E = Report> = std::result::Result<T, E>;
 
@@ -30,6 +29,12 @@ pub enum AppError {
 
     #[error("internal error")]
     Internal(#[from] Report),
+
+    #[error("unauthorised")]
+    Unauthorised(String),
+
+    #[error("unauthorised")]
+    Forbidden(String),
 }
 
 impl IntoResponse for AppError {
@@ -44,6 +49,8 @@ impl IntoResponse for AppError {
                     "internal server error".to_string(),
                 )
             }
+            Self::Unauthorised(msg) => (StatusCode::UNAUTHORIZED, msg),
+            Self::Forbidden(msg) => (StatusCode::FORBIDDEN, msg),
         };
 
         let body = ErrorBody {

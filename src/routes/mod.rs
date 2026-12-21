@@ -3,26 +3,28 @@ mod medal;
 mod thumbnail;
 
 use crate::{
-    error::{AppError, Result},
+    db::models::UserResponse,
+    error::{AppError, Context, Report, Result},
+    features::{self, auth::CurrentUser},
     state::AppState,
 };
+use askama::Template;
 use axum::{
     Json, Router,
     extract::Request,
     http::{HeaderName, HeaderValue},
     middleware::{self, Next},
-    response::Response,
+    response::{Html, IntoResponse, Response},
     routing::get,
 };
-use serde::Serialize;
 use tower_http::{
     cors::{AllowHeaders, Any, CorsLayer},
     trace::TraceLayer,
 };
 use ulid::Ulid;
 use utoipa::{
-    Modify, OpenApi, ToSchema,
-    openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme},
+    Modify, OpenApi,
+    openapi::security::{ApiKey, ApiKeyValue, HttpAuthScheme, HttpBuilder, SecurityScheme},
 };
 use utoipa_axum::{router::OpenApiRouter, routes};
 use utoipa_scalar::{Scalar, Servable};
@@ -35,14 +37,15 @@ const RETRY_AFTER: HeaderName = HeaderName::from_static("retry-after");
 #[derive(Clone, Debug)]
 struct RequestId(String);
 
-#[derive(Debug, Serialize, ToSchema)]
-pub struct HelloResponse {
-    pub message: &'static str,
+#[derive(Template)]
+#[template(path = "index.html")]
+struct IndexTemplate {
+    user: Option<UserResponse>,
 }
 
-struct BearerAddon;
+struct SecurityAddon;
 
-impl Modify for BearerAddon {
+impl Modify for SecurityAddon {
     fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
         let components = openapi.components.get_or_insert_with(Default::default);
         components.add_security_scheme(
@@ -54,13 +57,17 @@ impl Modify for BearerAddon {
                     .build(),
             ),
         );
+        components.add_security_scheme(
+            "cookie_auth",
+            SecurityScheme::ApiKey(ApiKey::Cookie(ApiKeyValue::new("id"))),
+        );
     }
 }
 
 #[derive(OpenApi)]
 #[openapi(
     info(title = "api.gurkz.me"),
-    modifiers(&BearerAddon),
+    modifiers(&SecurityAddon),
     tags(
         (name = "health", description = "health check endpoints"),
         (name = "medal", description = "medal endpoints"),
@@ -96,8 +103,10 @@ pub fn router(state: AppState) -> Router {
     });
 
     let (router, api) = OpenApiRouter::with_openapi(ApiDoc::openapi())
-        .routes(routes!(hello_world))
+        .routes(routes!(index))
+        .routes(routes!(me))
         .routes(routes!(health::health))
+        .nest("/api/auth", features::auth::router())
         .nest("/api/medal", medal::openapi_router())
         .nest("/api/thumbnail", thumbnail::openapi_router())
         .with_state(state)
@@ -132,12 +141,31 @@ async fn attach_request_id(mut req: Request, next: Next) -> Response {
     get,
     path = "/",
     responses(
-        (status = 200, body = HelloResponse),
-        (status = 500, description = "internal server error")
+        (status = 200, content_type = "text/html", body = String),
+        (status = 500, description = "internal server error", body = crate::error::ErrorBody),
     )
 )]
-async fn hello_world() -> Result<Json<HelloResponse>, AppError> {
-    Ok(Json(HelloResponse {
-        message: "Hello, World!",
-    }))
+async fn index(user: Option<CurrentUser>) -> Result<impl IntoResponse, AppError> {
+    let user = user.map(|CurrentUser(u)| UserResponse::from(u));
+
+    let html = IndexTemplate { user }
+        .render()
+        .map_err(Report::from)
+        .context("failed to render index template")?;
+
+    Ok(Html(html))
+}
+
+#[utoipa::path(
+    get,
+    path = "/me",
+    security(("cookie_auth" = [])),
+    responses(
+        (status = 200, description = "current authenticated user", body = UserResponse),
+        (status = 401, description = "unauthorized", body = crate::error::ErrorBody),
+        (status = 500, description = "internal server error", body = crate::error::ErrorBody),
+    )
+)]
+async fn me(CurrentUser(user): CurrentUser) -> Json<UserResponse> {
+    Json(UserResponse::from(user))
 }

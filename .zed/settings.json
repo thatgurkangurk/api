@@ -1,4 +1,7 @@
 {
+  "file_types": {
+    "Jinja2": ["templates/**/*.html", "*.askama"]
+  },
   "languages": {
     "Rust": {
       "inlay_hints": {
@@ -13,6 +16,6 @@
           "command": "clippy"
         }
       }
-    }
+    },
   }
 }

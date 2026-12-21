@@ -2,3 +2,4 @@
 rust = "stable"
 "github:watchexec/watchexec" = "2.9.1"
 mold = "latest"
+"cargo:toasty-cli" = "latest"

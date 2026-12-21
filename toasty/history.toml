@@ -1,0 +1,21 @@
+version = 1
+
+[[migrations]]
+id = 6462092583368311295
+name = "0000_init.sql"
+snapshot_name = "0000_snapshot.toml"
+
+[[migrations]]
+id = 1758860995851602416
+name = "0001_add-global-name.sql"
+snapshot_name = "0001_snapshot.toml"
+
+[[migrations]]
+id = 9181830431175034808
+name = "0002_add-email.sql"
+snapshot_name = "0002_snapshot.toml"
+
+[[migrations]]
+id = 3371175732855644267
+name = "0003_add-admin.sql"
+snapshot_name = "0003_snapshot.toml"

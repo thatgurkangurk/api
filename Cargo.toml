@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-axum = "0.8.9"
+axum = { version = "0.8.9", features = ["macros"] }
 eyre = "0.6.14"
 tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "net", "signal", "process"] }
 tracing = "0.1"
@@ -19,6 +19,12 @@ tower_governor = { version = "0.8.0", features = ["axum"], default-features = fa
 image = { version = "0.25", default-features = false, features = ["png", "webp"] }
 bytes = "1.12.2"
 subtle = "2.6.1"
+oauth2 = "5.0.0"
+tower-sessions = "0.15.0"
+toasty = { version = "0.12", features = ["migration", "postgresql"] }
+async-trait = "0.1.92"
+time = "0.3.55"
+askama = "0.16.1"
 utoipa = { version = "6", features = ["axum_extras"] }
 utoipa-axum = "0.3"
 utoipa-scalar = { version = "0.4", features = ["axum"] }
