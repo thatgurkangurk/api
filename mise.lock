@@ -3,9 +3,9 @@
 lockfile_version = 5
 
 [[tools."cargo:toasty-cli"]]
-version = "0.11.0"
+version = "0.12.0"
 backend = "cargo:toasty-cli"
-specifiers = ["0.11.0"]
+specifiers = ["latest"]
 
 [[tools."github:watchexec/watchexec"]]
 version = "2.9.1"
