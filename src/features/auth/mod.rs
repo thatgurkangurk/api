@@ -17,4 +17,5 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(handlers::api_keys::list_api_keys))
         .routes(routes!(handlers::api_keys::create_api_key))
         .routes(routes!(handlers::api_keys::delete_api_key))
+        .routes(routes!(handlers::api_keys::create_service_api_key))
 }
