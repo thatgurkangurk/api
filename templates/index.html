@@ -13,7 +13,7 @@
         <div>
           <h1>home</h1>
         </div>
-        {{ ui::avatar_badge(u.avatar_url, u.username, u.name, u.admin) }}
+        {{ ui::avatar_badge(u.avatar_url, u.username, u.name) }}
       </section>
 
       <article>
@@ -28,8 +28,21 @@
               {% endif %}
             </p>
           {% when None %}
-            <p><small>no email on file</small></p>
+            <p><small>no email</small></p>
         {% endmatch %}
+
+        <p><strong>admin?:</strong> {{ u.admin }}</p>
+
+        <p>
+          <strong>permissions:</strong>
+          {% if u.permissions.is_empty() %}
+            <small>none</small>
+          {% else %}
+            {% for perm in u.permissions %}
+              <code>{{ perm }}</code>{% if !loop.last %}, {% endif %}
+            {% endfor %}
+          {% endif %}
+        </p>
 
         <form method="post" action="/api/auth/logout">
           <button type="submit" class="secondary outline">sign out</button>

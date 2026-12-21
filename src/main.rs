@@ -3,6 +3,7 @@ mod db;
 mod error;
 mod features;
 mod middleware;
+mod permissions;
 mod routes;
 mod state;
 

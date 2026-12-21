@@ -1,6 +1,6 @@
 use serde::Serialize;
 
-use crate::db::models::ApiKey;
+use crate::{db::models::ApiKey, permissions::Permission};
 
 #[derive(Debug, toasty::Model)]
 pub struct User {
@@ -21,9 +21,41 @@ pub struct User {
 
     #[has_many]
     pub api_keys: toasty::Deferred<Vec<ApiKey>>,
+
+    pub permissions: Vec<String>,
 }
 
 impl User {
+    pub fn has(&self, perm: Permission) -> bool {
+        let target = perm.as_str();
+        self.permissions.iter().any(|p| p == target)
+    }
+
+    pub fn has_any(&self, perms: &[Permission]) -> bool {
+        perms.iter().copied().any(|p| self.has(p))
+    }
+
+    pub fn grant(&mut self, perm: Permission) {
+        let s = perm.as_str();
+        if !self.permissions.iter().any(|p| p == s) {
+            self.permissions.push(s.to_owned());
+        }
+    }
+
+    pub fn revoke(&mut self, perm: Permission) {
+        let s = perm.as_str();
+        self.permissions.retain(|p| p != s);
+    }
+
+    pub fn parsed_permissions(&self) -> Vec<Permission> {
+        let mut seen = std::collections::HashSet::with_capacity(self.permissions.len());
+        self.permissions
+            .iter()
+            .filter_map(|p| p.parse::<Permission>().ok())
+            .filter(|perm| seen.insert(*perm))
+            .collect()
+    }
+
     pub fn avatar_url(&self) -> String {
         self.avatar.as_deref().map_or_else(
             || {
@@ -55,11 +87,13 @@ pub struct UserResponse {
     pub email: Option<String>,
     pub email_verified: bool,
     pub admin: bool,
+    pub permissions: Vec<Permission>,
 }
 
 impl From<User> for UserResponse {
     fn from(user: User) -> Self {
         let avatar_url = user.avatar_url();
+        let permissions = user.parsed_permissions();
         Self {
             id: user.id,
             discord_id: user.discord_id,
@@ -70,6 +104,7 @@ impl From<User> for UserResponse {
             email: user.email,
             email_verified: user.email_verified,
             admin: user.admin,
+            permissions,
         }
     }
 }
@@ -86,6 +121,7 @@ impl From<&User> for UserResponse {
             email: user.email.clone(),
             email_verified: user.email_verified,
             admin: user.admin,
+            permissions: user.parsed_permissions(),
         }
     }
 }

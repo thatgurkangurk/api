@@ -24,3 +24,8 @@ snapshot_name = "0003_snapshot.toml"
 id = 2952245184436956802
 name = "0004_add-api-key.sql"
 snapshot_name = "0004_snapshot.toml"
+
+[[migrations]]
+id = 2927910032542396309
+name = "0005_add-permissions.sql"
+snapshot_name = "0005_snapshot.toml"
