@@ -21,14 +21,16 @@ bytes = "1.12.2"
 subtle = "2.6.1"
 oauth2 = "5.0.0"
 tower-sessions = "0.15.0"
-toasty = { version = "0.12", features = ["migration", "postgresql"] }
+toasty = { version = "0.12", features = ["jiff", "migration", "postgresql"] }
 async-trait = "0.1.92"
 time = "0.3.55"
 askama = "0.16.1"
-utoipa = { version = "6", features = ["axum_extras"] }
+utoipa = { version = "6", features = ["axum_extras", "jiff_0_2"] }
 utoipa-axum = "0.3"
 utoipa-scalar = { version = "0.4", features = ["axum"] }
 dotenvy = "0.15"
+jiff = { version = "1.1.1", features = ["serde"] }
+validator = { version = "0.21.0", features = ["derive"] }
 
 [profile.dev]
 opt-level = 0

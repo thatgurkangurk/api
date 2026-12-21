@@ -1,12 +1,19 @@
+#![allow(dead_code)]
+
+use std::{marker::PhantomData, ops::Deref};
+
 use super::dto::SESSION_USER_ID_KEY;
 use crate::{
     db::{User, models::api_key::ApiKey},
     error::{AppError, Context, Report},
+    permissions::{Permission, PermissionRequirement},
     state::AppState,
 };
 use axum::{
-    extract::{FromRef, FromRequestParts, OptionalFromRequestParts},
+    extract::{FromRef, FromRequestParts, OptionalFromRequestParts, State},
     http::{HeaderMap, header::AUTHORIZATION, request::Parts},
+    middleware::Next,
+    response::Response,
 };
 use tower_sessions::Session;
 
@@ -71,7 +78,7 @@ where
             });
         }
 
-        let session = Session::from_request_parts(parts, state)
+        let session = <Session as FromRequestParts<S>>::from_request_parts(parts, state)
             .await
             .map_err(|(status, msg)| AppError::BadRequest(format!("{status}: {msg}")))?;
 
@@ -103,7 +110,7 @@ where
         parts: &mut Parts,
         state: &S,
     ) -> std::result::Result<Self, Self::Rejection> {
-        let auth = AuthUserId::from_request_parts(parts, state).await?;
+        let auth = <AuthUserId as FromRequestParts<S>>::from_request_parts(parts, state).await?;
 
         let app_state = AppState::from_ref(state);
         let mut db = app_state.db.clone();
@@ -127,7 +134,8 @@ where
         parts: &mut Parts,
         state: &S,
     ) -> std::result::Result<Option<Self>, Self::Rejection> {
-        let auth = match AuthUserId::from_request_parts(parts, state).await {
+        let auth = match <AuthUserId as FromRequestParts<S>>::from_request_parts(parts, state).await
+        {
             Ok(auth) => auth,
             Err(AppError::Unauthorised(_)) => return Ok(None),
             Err(err) => return Err(err),
@@ -142,4 +150,71 @@ where
 
         Ok(Some(Self(user)))
     }
+}
+
+#[derive(Debug)]
+pub struct Require<P: PermissionRequirement>(pub User, PhantomData<P>);
+
+impl<P: PermissionRequirement> Require<P> {
+    pub fn into_user(self) -> User {
+        self.0
+    }
+}
+
+impl<P: PermissionRequirement> Deref for Require<P> {
+    type Target = User;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl<S, P> FromRequestParts<S> for Require<P>
+where
+    AppState: FromRef<S>,
+    S: Send + Sync,
+    P: PermissionRequirement + Send + Sync,
+{
+    type Rejection = AppError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &S,
+    ) -> std::result::Result<Self, Self::Rejection> {
+        let CurrentUser(user) =
+            <CurrentUser as FromRequestParts<S>>::from_request_parts(parts, state).await?;
+
+        if !user.admin && !user.has(P::PERMISSION) {
+            return Err(AppError::Forbidden(format!(
+                "missing permission: {}",
+                P::PERMISSION
+            )));
+        }
+
+        Ok(Self(user, PhantomData))
+    }
+}
+
+pub async fn require_permission_mw<S>(
+    required: Permission,
+    State(state): State<S>,
+    mut req: axum::extract::Request,
+    next: Next,
+) -> std::result::Result<Response, AppError>
+where
+    AppState: FromRef<S>,
+    S: Send + Sync,
+{
+    let (mut parts, body) = req.into_parts();
+    let CurrentUser(user) =
+        <CurrentUser as FromRequestParts<S>>::from_request_parts(&mut parts, &state).await?;
+
+    if !user.admin && !user.has(required) {
+        return Err(AppError::Forbidden(format!(
+            "missing permission: {required}"
+        )));
+    }
+
+    req = axum::extract::Request::from_parts(parts, body);
+    Ok(next.run(req).await)
 }

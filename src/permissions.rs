@@ -1,6 +1,10 @@
 use std::fmt;
 use std::str::FromStr;
 
+pub trait PermissionRequirement {
+    const PERMISSION: Permission;
+}
+
 macro_rules! define_permissions {
     (
         $( $variant:ident => $name:literal ),* $(,)?
@@ -14,9 +18,7 @@ macro_rules! define_permissions {
         }
 
         impl Permission {
-            pub const ALL: &'static [Self] = &[
-                $( Self::$variant, )*
-            ];
+            pub const ALL: &'static [Self] = &[$( Self::$variant, )*];
 
             pub const fn as_str(self) -> &'static str {
                 match self {
@@ -40,6 +42,18 @@ macro_rules! define_permissions {
                     other => Err(UnknownPermissionError(other.to_owned())),
                 }
             }
+        }
+
+        pub mod perms {
+            use super::{Permission, PermissionRequirement};
+            $(
+                #[derive(Debug, Clone, Copy)]
+                pub struct $variant;
+
+                impl PermissionRequirement for $variant {
+                    const PERMISSION: Permission = Permission::$variant;
+                }
+            )*
         }
     };
 }

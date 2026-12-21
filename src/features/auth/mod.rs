@@ -7,7 +7,7 @@ use crate::state::AppState;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 pub use client::{DiscordOAuthClient, build_discord_oauth_client};
-pub use extractor::CurrentUser;
+pub use extractor::{CurrentUser, Require};
 
 pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()

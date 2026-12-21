@@ -29,3 +29,13 @@ snapshot_name = "0004_snapshot.toml"
 id = 2927910032542396309
 name = "0005_add-permissions.sql"
 snapshot_name = "0005_snapshot.toml"
+
+[[migrations]]
+id = 3521482145342792932
+name = "0006_add-ttcore-tables.sql"
+snapshot_name = "0006_snapshot.toml"
+
+[[migrations]]
+id = 2710508847501746715
+name = "0007_fix-ttcore-tables.sql"
+snapshot_name = "0007_snapshot.toml"

@@ -10,7 +10,13 @@ pub struct Database {
 impl Database {
     pub async fn connect(database_url: &str) -> Result<Self> {
         let db = toasty::Db::builder()
-            .models(toasty::models!(SessionRow, User))
+            .models(toasty::models!(
+                SessionRow,
+                User,
+                crate::db::models::ttcore::video::Video,
+                crate::db::models::ttcore::profile::Profile,
+                crate::db::models::ttcore::clip::Clip,
+            ))
             .pool_pre_ping(true)
             .connect(database_url)
             .await

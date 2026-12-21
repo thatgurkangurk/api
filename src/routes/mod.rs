@@ -123,6 +123,7 @@ pub fn router(state: AppState) -> Router {
         .nest("/api/auth", features::auth::router())
         .nest("/api/medal", medal::openapi_router())
         .nest("/api/thumbnail", thumbnail::openapi_router())
+        .nest("/api/ttcore", features::ttcore::router())
         .with_state(state)
         .split_for_parts();
 
