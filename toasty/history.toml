@@ -19,3 +19,8 @@ snapshot_name = "0002_snapshot.toml"
 id = 3371175732855644267
 name = "0003_add-admin.sql"
 snapshot_name = "0003_snapshot.toml"
+
+[[migrations]]
+id = 2952245184436956802
+name = "0004_add-api-key.sql"
+snapshot_name = "0004_snapshot.toml"

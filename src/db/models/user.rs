@@ -1,6 +1,8 @@
 use serde::Serialize;
 
-#[derive(Debug, toasty::Model, Serialize, utoipa::ToSchema)]
+use crate::db::models::ApiKey;
+
+#[derive(Debug, toasty::Model)]
 pub struct User {
     #[key]
     pub id: String,
@@ -16,6 +18,9 @@ pub struct User {
 
     #[default(false)]
     pub admin: bool,
+
+    #[has_many]
+    pub api_keys: toasty::Deferred<Vec<ApiKey>>,
 }
 
 impl User {

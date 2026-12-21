@@ -3,7 +3,10 @@ mod medal;
 mod thumbnail;
 
 use crate::{
-    db::models::UserResponse,
+    db::models::{
+        api_key::{ApiKey, ApiKeyResponse},
+        user::UserResponse,
+    },
     error::{AppError, Context, Report, Result},
     features::{self, auth::CurrentUser},
     state::AppState,
@@ -11,10 +14,10 @@ use crate::{
 use askama::Template;
 use axum::{
     Json, Router,
-    extract::Request,
+    extract::{Request, State},
     http::{HeaderName, HeaderValue},
     middleware::{self, Next},
-    response::{Html, IntoResponse, Response},
+    response::{Html, IntoResponse, Redirect, Response},
     routing::get,
 };
 use tower_http::{
@@ -24,7 +27,9 @@ use tower_http::{
 use ulid::Ulid;
 use utoipa::{
     Modify, OpenApi,
-    openapi::security::{ApiKey, ApiKeyValue, HttpAuthScheme, HttpBuilder, SecurityScheme},
+    openapi::security::{
+        ApiKey as OpenApiKey, ApiKeyValue, HttpAuthScheme, HttpBuilder, SecurityScheme,
+    },
 };
 use utoipa_axum::{router::OpenApiRouter, routes};
 use utoipa_scalar::{Scalar, Servable};
@@ -43,6 +48,13 @@ struct IndexTemplate {
     user: Option<UserResponse>,
 }
 
+#[derive(Template)]
+#[template(path = "me/api_keys.html")]
+struct ApiKeysPageTemplate {
+    user: UserResponse,
+    keys: Vec<ApiKeyResponse>,
+}
+
 struct SecurityAddon;
 
 impl Modify for SecurityAddon {
@@ -53,13 +65,13 @@ impl Modify for SecurityAddon {
             SecurityScheme::Http(
                 HttpBuilder::new()
                     .scheme(HttpAuthScheme::Bearer)
-                    .bearer_format("JWT")
+                    .bearer_format("ULID")
                     .build(),
             ),
         );
         components.add_security_scheme(
             "cookie_auth",
-            SecurityScheme::ApiKey(ApiKey::Cookie(ApiKeyValue::new("id"))),
+            SecurityScheme::ApiKey(OpenApiKey::Cookie(ApiKeyValue::new("id"))),
         );
     }
 }
@@ -72,6 +84,7 @@ impl Modify for SecurityAddon {
         (name = "health", description = "health check endpoints"),
         (name = "medal", description = "medal endpoints"),
         (name = "thumbnail", description = "thumbnail endpoints"),
+        (name = "api-keys", description = "api key management"),
     )
 )]
 struct ApiDoc;
@@ -105,6 +118,7 @@ pub fn router(state: AppState) -> Router {
     let (router, api) = OpenApiRouter::with_openapi(ApiDoc::openapi())
         .routes(routes!(index))
         .routes(routes!(me))
+        .routes(routes!(api_keys_page))
         .routes(routes!(health::health))
         .nest("/api/auth", features::auth::router())
         .nest("/api/medal", medal::openapi_router())
@@ -168,4 +182,42 @@ async fn index(user: Option<CurrentUser>) -> Result<impl IntoResponse, AppError>
 )]
 async fn me(CurrentUser(user): CurrentUser) -> Json<UserResponse> {
     Json(UserResponse::from(user))
+}
+
+#[utoipa::path(
+    get,
+    path = "/me/api-keys",
+    tag = "api-keys",
+    security(("cookie_auth" = [])),
+    responses(
+        (status = 200, content_type = "text/html", body = String),
+        (status = 307, description = "redirect to discord oauth login"),
+        (status = 500, description = "internal server error", body = crate::error::ErrorBody),
+    )
+)]
+async fn api_keys_page(
+    State(state): State<AppState>,
+    user: Option<CurrentUser>,
+) -> Result<Response, AppError> {
+    let Some(CurrentUser(user)) = user else {
+        return Ok(Redirect::temporary("/api/auth/discord").into_response());
+    };
+
+    let mut db = state.db.clone();
+
+    let keys = ApiKey::filter_by_user_id(&user.id)
+        .exec(&mut db)
+        .await
+        .map_err(Report::from)
+        .context("failed to load api keys")?;
+
+    let html = ApiKeysPageTemplate {
+        user: UserResponse::from(&user),
+        keys: keys.into_iter().map(ApiKeyResponse::from).collect(),
+    }
+    .render()
+    .map_err(Report::from)
+    .context("failed to render api keys page")?;
+
+    Ok(Html(html).into_response())
 }

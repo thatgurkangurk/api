@@ -19,6 +19,8 @@ use thiserror::Error;
 use tower_sessions::Session;
 use utoipa::IntoParams;
 
+pub(super) mod api_keys;
+
 #[derive(Debug, Error)]
 #[error("{0}")]
 struct BridgeError(String);

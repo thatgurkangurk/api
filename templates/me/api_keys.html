@@ -1,0 +1,148 @@
+{% extends "layouts/base.html" %}
+{% import "components/avatar_badge.html" as ui %}
+
+{% block title %}api keys{% endblock %}
+
+{% block content %}
+  {% let active = "api_keys" %}
+  {% include "partials/nav.html" %}
+
+  <header class="page-head">
+    <div>
+      <h1>api keys</h1>
+    </div>
+    {{ ui::avatar_badge(user.avatar_url, user.username, user.name, user.admin) }}
+  </header>
+
+  <section>
+    <form id="create-key-form">
+      <fieldset role="group">
+        <input type="text" name="name" placeholder="key name (e.g. ci deploy)" required />
+        <button type="submit">create key</button>
+      </fieldset>
+    </form>
+  </section>
+
+  <section>
+    <figure>
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">name</th>
+            <th scope="col">key</th>
+            <th scope="col">created</th>
+            <th scope="col"></th>
+          </tr>
+        </thead>
+        <tbody id="keys-body">
+          {% for key in keys %}
+            <tr data-key-id="{{ key.id }}">
+              <td>{{ key.name }}</td>
+              <td><code>{{ key.id }}</code></td>
+              <td><small>{{ key.created_at }}</small></td>
+              <td>
+                <button
+                  type="button"
+                  class="secondary outline delete-key-btn"
+                  data-key-id="{{ key.id }}"
+                >
+                  delete
+                </button>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </figure>
+    {% if keys.is_empty() %}
+      <p id="empty-keys-msg"><small>no api keys yet.</small></p>
+    {% endif %}
+  </section>
+{% endblock %}
+
+{% block scripts %}
+  <script>
+    const API_BASE = "/api/auth/api-keys";
+    const form = document.getElementById("create-key-form");
+    const tbody = document.getElementById("keys-body");
+
+    function withTransition(update) {
+      if (document.startViewTransition) {
+        document.startViewTransition(update);
+      } else {
+        update();
+      }
+    }
+
+    function bindDelete(btn) {
+      btn.addEventListener("click", async () => {
+        const id = btn.dataset.keyId;
+        const res = await fetch(`${API_BASE}/${id}`, { method: "DELETE" });
+        if (!res.ok) return;
+
+        withTransition(() => {
+          btn.closest("tr")?.remove();
+          if (!tbody.querySelector("tr") && !document.getElementById("empty-keys-msg")) {
+            const p = document.createElement("p");
+            p.id = "empty-keys-msg";
+            const small = document.createElement("small");
+            small.textContent = "no api keys yet.";
+            p.appendChild(small);
+            tbody.closest("section")?.appendChild(p);
+          }
+        });
+      });
+    }
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const input = form.querySelector('input[name="name"]');
+      const name = input.value.trim();
+      if (!name) return;
+
+      const res = await fetch(API_BASE, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+      if (!res.ok) return;
+
+      const key = await res.json();
+      input.value = "";
+
+      withTransition(() => {
+        document.getElementById("empty-keys-msg")?.remove();
+
+        const tr = document.createElement("tr");
+        tr.dataset.keyId = key.id;
+
+        const nameTd = document.createElement("td");
+        nameTd.textContent = key.name;
+
+        const idTd = document.createElement("td");
+        const code = document.createElement("code");
+        code.textContent = key.id;
+        idTd.appendChild(code);
+
+        const createdTd = document.createElement("td");
+        const small = document.createElement("small");
+        small.textContent = key.created_at;
+        createdTd.appendChild(small);
+
+        const actionTd = document.createElement("td");
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "secondary outline delete-key-btn";
+        btn.dataset.keyId = key.id;
+        btn.textContent = "delete";
+        bindDelete(btn);
+        actionTd.appendChild(btn);
+
+        tr.append(nameTd, idTd, createdTd, actionTd);
+        tbody.prepend(tr);
+      });
+    });
+
+    document.querySelectorAll(".delete-key-btn").forEach(bindDelete);
+  </script>
+{% endblock %}

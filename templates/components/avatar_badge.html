@@ -1,0 +1,12 @@
+{% macro avatar_badge(avatar_url, username, display_name, admin) %}
+  <div class="user-badge">
+    <img src="{{ avatar_url }}" alt="{{ username }}" width="64" height="64" />
+    {% match display_name %}
+      {% when Some with (global) %}
+        <p>{{ global }} (admin?: {{ admin }})</p>
+        <small>{{ username }}</small>
+      {% when None %}
+        <p>{{ username }}</p>
+    {% endmatch %}
+  </div>
+{% endmacro %}

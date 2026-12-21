@@ -1,44 +1,45 @@
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>api</title>
-    <link
-      rel="stylesheet"
-      href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css"
-    />
-  </head>
-  <body>
-    <main class="container">
-      {% match user %}
-        {% when Some with (u) %}
-          <img src="{{ u.avatar_url }}" alt="{{ u.username }}" width="64" height="64" />
-          {% match u.name %}
-            {% when Some with (global) %}
-              <p>{{ global }} (admin?: {{ u.admin }})</p>
-              <small>{{ u.username }}</small>
-            {% when None %}
-              <p>{{ u.username }}</p>
-          {% endmatch %}
-          {% match u.email %}
-            {% when Some with (addr) %}
-              <p>
-                {{ addr }}
-                {% if u.email_verified %}
-                  <small>(verified)</small>
-                {% else %}
-                  <small>(unverified)</small>
-                {% endif %}
-              </p>
-            {% when None %}
-          {% endmatch %}
-          <form method="post" action="/api/auth/logout">
-            <button type="submit" class="secondary">sign out</button>
-          </form>
-        {% when None %}
-          <a href="/api/auth/discord" role="button">sign in</a>
-      {% endmatch %}
-    </main>
-  </body>
-</html>
+{% extends "layouts/base.html" %}
+{% import "components/avatar_badge.html" as ui %}
+
+{% block title %}api{% endblock %}
+
+{% block content %}
+  {% match user %}
+    {% when Some with (u) %}
+      {% let active = "home" %}
+      {% include "partials/nav.html" %}
+
+      <section class="page-head">
+        <div>
+          <h1>home</h1>
+        </div>
+        {{ ui::avatar_badge(u.avatar_url, u.username, u.name, u.admin) }}
+      </section>
+
+      <article>
+        {% match u.email %}
+          {% when Some with (addr) %}
+            <p>
+              <strong>email:</strong> {{ addr }}
+              {% if u.email_verified %}
+                <small>(verified)</small>
+              {% else %}
+                <small>(unverified)</small>
+              {% endif %}
+            </p>
+          {% when None %}
+            <p><small>no email on file</small></p>
+        {% endmatch %}
+
+        <form method="post" action="/api/auth/logout">
+          <button type="submit" class="secondary outline">sign out</button>
+        </form>
+      </article>
+    {% when None %}
+      <article>
+        <h1>api.gurkz.me</h1>
+        <p>please sign in with discord</p>
+        <a href="/api/auth/discord" role="button">sign in</a>
+      </article>
+  {% endmatch %}
+{% endblock %}

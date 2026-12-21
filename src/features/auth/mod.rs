@@ -14,4 +14,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(handlers::discord_login))
         .routes(routes!(handlers::discord_callback))
         .routes(routes!(handlers::logout))
+        .routes(routes!(handlers::api_keys::list_api_keys))
+        .routes(routes!(handlers::api_keys::create_api_key))
+        .routes(routes!(handlers::api_keys::delete_api_key))
 }

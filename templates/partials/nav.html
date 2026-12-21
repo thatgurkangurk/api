@@ -1,0 +1,96 @@
+<nav class="site-nav">
+  <ul>
+    <li><strong>api.gurkz.me</strong></li>
+  </ul>
+  <ul>
+    <li>
+      <a href="/" {% if active == "home" %}aria-current="page"{% endif %}>home</a>
+    </li>
+    <li>
+      <a href="/me/api-keys" {% if active == "api_keys" %}aria-current="page"{% endif %}>api keys</a>
+    </li>
+    <li><a href="/scalar">docs</a></li>
+    <li>
+      <form method="post" action="/api/auth/logout">
+        <button type="submit" class="secondary outline">sign out</button>
+      </form>
+    </li>
+  </ul>
+</nav>
+
+<style>
+  @view-transition {
+    navigation: auto;
+  }
+
+  .site-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.5rem 0;
+    margin-bottom: 1.5rem;
+    border-bottom: 1px solid var(--pico-muted-border-color);
+  }
+  .site-nav ul {
+    align-items: center;
+    gap: 0.25rem;
+  }
+  .site-nav a {
+    color: var(--pico-muted-color);
+    text-decoration: none;
+    padding: 0.35rem 0.6rem;
+    border-radius: var(--pico-border-radius);
+    font-size: 0.95rem;
+  }
+  .site-nav a:hover,
+  .site-nav a[aria-current="page"] {
+    color: var(--pico-color);
+    background: var(--pico-card-background-color);
+  }
+  .site-nav form {
+    margin: 0;
+  }
+  .site-nav button {
+    margin: 0;
+    padding: 0.3rem 0.7rem;
+    font-size: 0.875rem;
+    line-height: 1.2;
+    white-space: nowrap;
+    width: auto;
+  }
+
+  .user-badge {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+  .user-badge img {
+    border-radius: 999px;
+    object-fit: cover;
+    flex-shrink: 0;
+  }
+  .user-badge p,
+  .user-badge small {
+    margin: 0;
+    display: block;
+  }
+  .page-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin: 0 0 1.25rem;
+    padding-bottom: 1rem;
+    border-bottom: 1px solid var(--pico-muted-border-color);
+  }
+  .page-head h1 {
+    margin: 0;
+    font-size: 1.5rem;
+  }
+  fieldset[role="group"] button {
+    white-space: nowrap;
+  }
+  code {
+    user-select: all;
+  }
+</style>
