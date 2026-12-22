@@ -14,12 +14,69 @@ use oauth2::{
     AsyncHttpClient, AuthorizationCode, CsrfToken, HttpRequest, HttpResponse, PkceCodeChallenge,
     PkceCodeVerifier, Scope, TokenResponse,
 };
+use serde::Deserialize;
 use std::{future::Future, pin::Pin};
 use thiserror::Error;
 use tower_sessions::Session;
 use utoipa::IntoParams;
 
 pub(super) mod api_keys;
+
+const SESSION_REDIRECT_TO_KEY: &str = "oauth_redirect_to";
+
+#[derive(Debug, Deserialize, IntoParams)]
+pub struct LoginQuery {
+    pub redirect_to: Option<String>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+pub struct LogoutQuery {
+    pub redirect_to: Option<String>,
+}
+
+fn allowed_redirect_hosts() -> Vec<String> {
+    std::env::var("ALLOWED_REDIRECT_HOSTS")
+        .unwrap_or_default()
+        .split(',')
+        .map(|h| h.trim().to_ascii_lowercase())
+        .filter(|h| !h.is_empty())
+        .collect()
+}
+
+fn validate_redirect_to(raw: Option<&str>) -> Result<Option<String>, AppError> {
+    let Some(target) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+
+    if target.starts_with('/') && !target.starts_with("//") {
+        return Ok(Some(target.to_string()));
+    }
+
+    let uri: axum::http::Uri = target
+        .parse()
+        .map_err(|_| AppError::BadRequest("invalid redirect_to url".to_string()))?;
+
+    let scheme = uri.scheme_str().unwrap_or_default();
+    if scheme != "http" && scheme != "https" {
+        return Err(AppError::BadRequest(
+            "redirect_to must use http or https".to_string(),
+        ));
+    }
+
+    let host = uri
+        .authority()
+        .map(|a| a.as_str().to_ascii_lowercase())
+        .ok_or_else(|| AppError::BadRequest("redirect_to missing host".to_string()))?;
+
+    let allowed = allowed_redirect_hosts();
+    if allowed.iter().any(|h| h == &host) {
+        Ok(Some(target.to_string()))
+    } else {
+        Err(AppError::BadRequest(
+            "redirect_to host is not allowed".to_string(),
+        ))
+    }
+}
 
 #[derive(Debug, Error)]
 #[error("{0}")]
@@ -164,15 +221,20 @@ struct CallbackQueryParams {
     get,
     path = "/discord",
     tag = "auth",
+    params(LoginQuery),
     responses(
         (status = 307, description = "redirect to discord oauth authorization"),
+        (status = 400, description = "invalid redirect_to", body = ErrorBody),
         (status = 500, description = "internal server error", body = ErrorBody),
     )
 )]
 pub async fn discord_login(
     State(state): State<AppState>,
     session: Session,
+    Query(query): Query<LoginQuery>,
 ) -> std::result::Result<Redirect, AppError> {
+    let redirect_to = validate_redirect_to(query.redirect_to.as_deref())?;
+
     let (pkce_challenge, pkce_verifier) = PkceCodeChallenge::new_random_sha256();
 
     let (auth_url, csrf_token) = state
@@ -194,6 +256,16 @@ pub async fn discord_login(
         .await
         .map_err(Report::from)
         .context("failed to store OAuth PKCE verifier in session")?;
+
+    if let Some(target) = redirect_to {
+        session
+            .insert(SESSION_REDIRECT_TO_KEY, target)
+            .await
+            .map_err(Report::from)
+            .context("failed to store OAuth redirect_to in session")?;
+    } else {
+        let _ = session.remove::<String>(SESSION_REDIRECT_TO_KEY).await;
+    }
 
     Ok(Redirect::temporary(auth_url.as_str()))
 }
@@ -227,6 +299,12 @@ pub async fn discord_callback(
         .map_err(Report::from)
         .context("failed to read OAuth PKCE verifier from session")?
         .ok_or_else(|| AppError::BadRequest("missing pkce verifier".to_string()))?;
+
+    let redirect_to: Option<String> = session
+        .remove(SESSION_REDIRECT_TO_KEY)
+        .await
+        .map_err(Report::from)
+        .context("failed to read OAuth redirect_to from session")?;
 
     if query.state != expected_state {
         return Err(AppError::BadRequest("invalid oauth state".to_string()));
@@ -262,24 +340,34 @@ pub async fn discord_callback(
         .map_err(Report::from)
         .context("failed to store authenticated user_id in session")?;
 
-    Ok(Redirect::to("/"))
+    let target = validate_redirect_to(redirect_to.as_deref())?.unwrap_or_else(|| "/".to_string());
+
+    Ok(Redirect::to(&target))
 }
 
 #[utoipa::path(
     post,
     path = "/logout",
     tag = "auth",
+    params(LogoutQuery),
     responses(
         (status = 303, description = "redirect to app after logout"),
+        (status = 400, description = "invalid redirect_to", body = ErrorBody),
         (status = 500, description = "internal server error", body = ErrorBody),
     )
 )]
-pub async fn logout(session: Session) -> std::result::Result<Redirect, AppError> {
+pub async fn logout(
+    session: Session,
+    Query(query): Query<LogoutQuery>,
+) -> std::result::Result<Redirect, AppError> {
+    let target =
+        validate_redirect_to(query.redirect_to.as_deref())?.unwrap_or_else(|| "/".to_string());
+
     session
         .flush()
         .await
         .map_err(Report::from)
         .context("failed to flush session on logout")?;
 
-    Ok(Redirect::to("/"))
+    Ok(Redirect::to(&target))
 }
