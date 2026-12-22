@@ -6,56 +6,77 @@ pub trait PermissionRequirement {
 }
 
 macro_rules! define_permissions {
-    (
-        $( $variant:ident => $name:literal ),* $(,)?
-    ) => {
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, utoipa::ToSchema)]
-        pub enum Permission {
-            $(
-                #[serde(rename = $name)]
-                $variant,
-            )*
-        }
+	(
+		$( $variant:ident => $name:literal ),* $(,)?
+	) => {
+		#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, utoipa::ToSchema)]
+		#[serde(rename_all = "snake_case")]
+		pub enum Permission {
+			$(
+				#[serde(rename = $name)]
+				#[schema(rename = $name)]
+				$variant,
+			)*
+		}
 
-        impl Permission {
-            pub const ALL: &'static [Self] = &[$( Self::$variant, )*];
+		impl serde::Serialize for Permission {
+			fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+			where
+				S: serde::Serializer,
+			{
+				serializer.serialize_str(self.as_str())
+			}
+		}
 
-            pub const fn as_str(self) -> &'static str {
-                match self {
-                    $( Self::$variant => $name, )*
-                }
-            }
-        }
+		impl<'de> serde::Deserialize<'de> for Permission {
+			fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+			where
+				D: serde::Deserializer<'de>,
+			{
+				let s = <&str>::deserialize(deserializer)?;
+				Self::from_str(s).map_err(serde::de::Error::custom)
+			}
+		}
 
-        impl fmt::Display for Permission {
-            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str(self.as_str())
-            }
-        }
+		impl Permission {
+			pub const ALL: &'static [Self] = &[$( Self::$variant, )*];
 
-        impl FromStr for Permission {
-            type Err = UnknownPermissionError;
+			pub const fn as_str(self) -> &'static str {
+				match self {
+					$( Self::$variant => $name, )*
+				}
+			}
+		}
 
-            fn from_str(s: &str) -> Result<Self, Self::Err> {
-                match s {
-                    $( $name => Ok(Self::$variant), )*
-                    other => Err(UnknownPermissionError(other.to_owned())),
-                }
-            }
-        }
+		impl fmt::Display for Permission {
+			fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+				f.write_str(self.as_str())
+			}
+		}
 
-        pub mod perms {
-            use super::{Permission, PermissionRequirement};
-            $(
-                #[derive(Debug, Clone, Copy)]
-                pub struct $variant;
+		impl FromStr for Permission {
+			type Err = UnknownPermissionError;
 
-                impl PermissionRequirement for $variant {
-                    const PERMISSION: Permission = Permission::$variant;
-                }
-            )*
-        }
-    };
+			fn from_str(s: &str) -> Result<Self, Self::Err> {
+				match s {
+					$( $name => Ok(Self::$variant), )*
+					other => Err(UnknownPermissionError(other.to_owned())),
+				}
+			}
+		}
+
+		pub mod perms {
+			use super::{Permission, PermissionRequirement};
+			$(
+				#[derive(Debug, Clone, Copy)]
+				pub struct $variant;
+
+				impl PermissionRequirement for $variant {
+					const PERMISSION: Permission = Permission::$variant;
+				}
+			)*
+		}
+	};
 }
 
 define_permissions! {
