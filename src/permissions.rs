@@ -61,6 +61,8 @@ macro_rules! define_permissions {
 define_permissions! {
     TtcoreSubmit => "ttcore:submit",
     TtcoreManage => "ttcore:manage",
+    MusicView => "music:view",
+    MusicCreate => "music:create",
 }
 
 #[derive(Debug, Clone)]
