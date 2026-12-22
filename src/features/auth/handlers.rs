@@ -8,6 +8,7 @@ use crate::{
 };
 use axum::{
     extract::{Query, State},
+    http::{HeaderMap, Uri, header::COOKIE},
     response::Redirect,
 };
 use oauth2::{
@@ -23,6 +24,7 @@ use utoipa::IntoParams;
 pub(super) mod api_keys;
 
 const SESSION_REDIRECT_TO_KEY: &str = "oauth_redirect_to";
+const SESSION_COOKIE_NAME: &str = "id";
 
 #[derive(Debug, Deserialize, IntoParams)]
 pub struct LoginQuery {
@@ -43,6 +45,10 @@ fn allowed_redirect_hosts() -> Vec<String> {
         .collect()
 }
 
+fn is_local_host(host: &str) -> bool {
+    matches!(host, "localhost" | "127.0.0.1" | "::1" | "[::1]")
+}
+
 fn validate_redirect_to(raw: Option<&str>) -> Result<Option<String>, AppError> {
     let Some(target) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
         return Ok(None);
@@ -52,29 +58,83 @@ fn validate_redirect_to(raw: Option<&str>) -> Result<Option<String>, AppError> {
         return Ok(Some(target.to_string()));
     }
 
-    let uri: axum::http::Uri = target
+    let uri: Uri = target
         .parse()
         .map_err(|_| AppError::BadRequest("invalid redirect_to url".to_string()))?;
 
     let scheme = uri.scheme_str().unwrap_or_default();
-    if scheme != "http" && scheme != "https" {
-        return Err(AppError::BadRequest(
-            "redirect_to must use http or https".to_string(),
-        ));
-    }
-
-    let host = uri
+    let authority = uri
         .authority()
-        .map(|a| a.as_str().to_ascii_lowercase())
         .ok_or_else(|| AppError::BadRequest("redirect_to missing host".to_string()))?;
 
+    let authority_lower = authority.as_str().to_ascii_lowercase();
+    let host_only = authority.host().to_ascii_lowercase();
+
+    match scheme {
+        "https" => {}
+        "http" if is_local_host(&host_only) => {}
+        _ => {
+            return Err(AppError::BadRequest(
+                "redirect_to must use https (or http for localhost)".to_string(),
+            ));
+        }
+    }
+
     let allowed = allowed_redirect_hosts();
-    if allowed.iter().any(|h| h == &host) {
+    let is_allowed = allowed
+        .iter()
+        .any(|h| h == &authority_lower || h == &host_only);
+
+    if is_allowed {
         Ok(Some(target.to_string()))
     } else {
         Err(AppError::BadRequest(
             "redirect_to host is not allowed".to_string(),
         ))
+    }
+}
+
+fn extract_cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
+    let raw = headers.get(COOKIE)?.to_str().ok()?;
+    for part in raw.split(';') {
+        let part = part.trim();
+        if let Some((k, v)) = part.split_once('=')
+            && k.trim() == name
+        {
+            let val = v.trim();
+            if !val.is_empty() {
+                return Some(val.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn percent_encode_component(input: &str) -> String {
+    use std::fmt::Write;
+
+    let mut out = String::with_capacity(input.len() * 3);
+    for b in input.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char);
+            }
+            _ => {
+                let _ = write!(out, "%{b:02X}");
+            }
+        }
+    }
+    out
+}
+
+fn append_session_query(target: &str, session_id: &str) -> String {
+    let encoded = percent_encode_component(session_id);
+    if let Some((base, fragment)) = target.split_once('#') {
+        let sep = if base.contains('?') { '&' } else { '?' };
+        format!("{base}{sep}session={encoded}#{fragment}")
+    } else {
+        let sep = if target.contains('?') { '&' } else { '?' };
+        format!("{target}{sep}session={encoded}")
     }
 }
 
@@ -267,6 +327,12 @@ pub async fn discord_login(
         let _ = session.remove::<String>(SESSION_REDIRECT_TO_KEY).await;
     }
 
+    session
+        .save()
+        .await
+        .map_err(Report::from)
+        .context("failed to persist OAuth session before redirect")?;
+
     Ok(Redirect::temporary(auth_url.as_str()))
 }
 
@@ -283,6 +349,7 @@ pub async fn discord_login(
 )]
 pub async fn discord_callback(
     State(state): State<AppState>,
+    headers: HeaderMap,
     session: Session,
     Query(query): Query<CallbackQuery>,
 ) -> std::result::Result<Redirect, AppError> {
@@ -340,7 +407,24 @@ pub async fn discord_callback(
         .map_err(Report::from)
         .context("failed to store authenticated user_id in session")?;
 
-    let target = validate_redirect_to(redirect_to.as_deref())?.unwrap_or_else(|| "/".to_string());
+    session
+        .save()
+        .await
+        .map_err(Report::from)
+        .context("failed to persist authenticated session")?;
+
+    let mut target =
+        validate_redirect_to(redirect_to.as_deref())?.unwrap_or_else(|| "/".to_string());
+
+    let is_external_target = target.starts_with("http://") || target.starts_with("https://");
+    if is_external_target
+        && let Some(session_id) = session
+            .id()
+            .map(|id| id.to_string())
+            .or_else(|| extract_cookie_value(&headers, SESSION_COOKIE_NAME))
+    {
+        target = append_session_query(&target, &session_id);
+    }
 
     Ok(Redirect::to(&target))
 }
